@@ -2,20 +2,24 @@ import React, { useState, useEffect } from 'react';
 import Head from 'next/head';
 import Navbar from '../components/Navbar';
 import PageHeader from '../components/PageHeader';
-import { fetchAppPerformance } from '../services/api';
+import { fetchAppPerformance } from '../services/api'; // فرض بر این است که مسیر درست است
 
 export default function AppPerformance() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [periodType, setPeriodType] = useState('weekly');
-  const [signalSource, setSignalSource] = useState('overall');
+  const [periodType, setPeriodType] = useState('weekly'); // 'weekly', 'annual', یا 'monthly'
+
+  // ⚠️ حذف signalSource از state و useEffect
+  // const [signalSource, setSignalSource] = useState('overall'); // حذف شده
 
   useEffect(() => {
     const loadData = async () => {
       try {
         setLoading(true);
-        const performanceData = await fetchAppPerformance(false, periodType, signalSource);
+        // ⚠️ تغییر در فراخوانی: حذف آرگومان signalSource
+        // در `fetchAppPerformance`، جزئیات سیگنال‌ها بر اساس `periodType` فیلتر می‌شوند.
+        const performanceData = await fetchAppPerformance(false, periodType); 
         console.log("📊 App Performance raw response:", performanceData);
         setData(performanceData);
         setError(null);
@@ -28,7 +32,7 @@ export default function AppPerformance() {
     };
 
     loadData();
-  }, [periodType, signalSource]);
+  }, [periodType]); // ⚠️ حذف signalSource از dependency array
 
   const formatNumber = (value) => {
     if (value === undefined || value === null) return 'بدون داده';
@@ -37,43 +41,45 @@ export default function AppPerformance() {
 
   const formatPercent = (value) => {
     if (value === undefined || value === null) return 'بدون داده';
-    const sign = value >= 0 ? '+' : '';
+    // درصد زیان را منفی نمایش می‌دهد
+    const sign = value > 0 ? '+' : ''; 
     return `${sign}${value.toFixed(2)}%`;
   };
 
+  // ... (بخش‌های Loading و Error بدون تغییر باقی می‌مانند) ...
   if (loading) {
-    return (
-      <>
-        <Head>
-          <title>عملکرد اپلیکیشن - داشبورد بورس</title>
-        </Head>
-        <Navbar />
-        <PageHeader title="📊 عملکرد اپلیکیشن" subtitle="آمار و گزارش‌های عملکرد سیستم" />
-        <div className="dashboard-container">
-          <div className="loading">
-            <div className="loading-spinner"></div>
-            در حال بارگذاری...
+     return (
+        <>
+          <Head>
+            <title>عملکرد اپلیکیشن - داشبورد بورس</title>
+          </Head>
+          <Navbar />
+          <PageHeader title="📊 عملکرد اپلیکیشن" subtitle="آمار و گزارش‌های عملکرد سیستم" />
+          <div className="dashboard-container">
+            <div className="loading">
+              <div className="loading-spinner"></div>
+              در حال بارگذاری...
+            </div>
           </div>
-        </div>
-      </>
-    );
+        </>
+      );
   }
 
   if (error) {
-    return (
-      <>
-        <Head>
-          <title>عملکرد اپلیکیشن - داشبورد بورس</title>
-        </Head>
-        <Navbar />
-        <PageHeader title="📊 عملکرد اپلیکیشن" subtitle="آمار و گزارش‌های عملکرد سیستم" />
-        <div className="dashboard-container">
-          <div className="empty-state">
-            <p style={{ color: '#f56565' }}>{error}</p>
+     return (
+        <>
+          <Head>
+            <title>عملکرد اپلیکیشن - داشبورد بورس</title>
+          </Head>
+          <Navbar />
+          <PageHeader title="📊 عملکرد اپلیکیشن" subtitle="آمار و گزارش‌های عملکرد سیستم" />
+          <div className="dashboard-container">
+            <div className="empty-state">
+              <p style={{ color: '#f56565' }}>{error}</p>
+            </div>
           </div>
-        </div>
-      </>
-    );
+        </>
+      );
   }
 
   return (
@@ -88,9 +94,11 @@ export default function AppPerformance() {
       <PageHeader title="📊 عملکرد اپلیکیشن" subtitle="آمار و گزارش‌های عملکرد سیستم" />
 
       <div className="dashboard-container">
+        
         {/* Filter Controls */}
         <section className="section">
           <div className="card" style={{ marginBottom: '20px' }}>
+            {/* ⚠️ حذف کنترل signalSource و ساده‌سازی دکمه‌های فیلتر */}
             <div style={{ display: 'flex', gap: '20px', alignItems: 'center', flexWrap: 'wrap' }}>
               <div>
                 <label style={{ display: 'block', marginBottom: '8px', fontWeight: '600', fontSize: '14px' }}>
@@ -107,38 +115,21 @@ export default function AppPerformance() {
                   }}
                 >
                   <option value="weekly">هفتگی</option>
+                  <option value="monthly">ماهانه</option> {/* ⚠️ اضافه شدن ماهانه */}
                   <option value="annual">سالانه</option>
                 </select>
               </div>
 
-              <div>
-                <label style={{ display: 'block', marginBottom: '8px', fontWeight: '600', fontSize: '14px' }}>
-                  منبع سیگنال
-                </label>
-                <select 
-                  value={signalSource} 
-                  onChange={(e) => setSignalSource(e.target.value)}
-                  style={{ 
-                    padding: '8px 12px', 
-                    borderRadius: '6px', 
-                    border: '1px solid var(--border-color)',
-                    fontSize: '14px'
-                  }}
-                >
-                  <option value="overall">کلی</option>
-                  <option value="weekly_watchlist">لیست هفتگی</option>
-                  <option value="golden_key">کلید طلایی</option>
-                </select>
-              </div>
+              {/* ⚠️ حذف بلوک کامل فیلتر منبع سیگنال */}
             </div>
           </div>
         </section>
 
-        {/* Aggregated Performance */}
+        {/* Aggregated Performance - بدون تغییر، زیرا فیلدها در fetchAppPerformance مچ شده‌اند */}
         {data?.overall_performance && (
           <section className="section">
             <div className="section-header">
-              <h2 className="section-title">آمار کلی عملکرد</h2>
+              <h2 className="section-title">آمار کلی عملکرد ({periodType === 'weekly' ? 'هفتگی' : periodType === 'annual' ? 'سالانه' : 'ماهانه'})</h2>
               {data.last_updated && (
                 <p className="section-subtitle">آخرین بروزرسانی: {data.last_updated}</p>
               )}
@@ -177,6 +168,7 @@ export default function AppPerformance() {
                   <h3 className="card-title">میانگین زیان معاملات ناموفق</h3>
                 </div>
                 <div className="card-value text-danger">
+                  {/* توجه: average_loss_per_loss_overall باید یک عدد منفی باشد تا رنگ قرمز درست نمایش داده شود */}
                   {formatPercent(data.overall_performance.average_loss_per_loss_overall)}
                 </div>
               </div>
@@ -195,14 +187,17 @@ export default function AppPerformance() {
           </section>
         )}
 
-        {/* Signal Details */}
+        {/* Signal Details - بدون تغییر، چون انتظار داریم داده‌های فیلتر شده از API برسند */}
+        {/* ⚠️ اگر periodType برابر 'weekly' نبود، شاید بخواهید این بخش را پنهان کنید تا فقط سیگنال‌های هفتگی نمایش داده شوند. */}
+        {/* ⚠️ اما بر اساس درخواست، این بخش باید جزئیات سیگنال‌های فیلتر شده بر اساس periodType (که در fetchAppPerformance ارسال شد) را نشان دهد. */}
         {data?.signals_details && data.signals_details.length > 0 && (
           <section className="section">
             <div className="section-header">
-              <h2 className="section-title">جزئیات سیگنال‌ها</h2>
+              <h2 className="section-title">جزئیات سیگنال‌ها ({periodType === 'weekly' ? 'فقط هفتگی' : 'فیلتر شده بر اساس دوره انتخابی'})</h2>
               <p className="section-subtitle">{data.signals_details.length} سیگنال</p>
             </div>
 
+            {/* ... جدول نمایش جزئیات سیگنال‌ها (بدون تغییر در اینجا) ... */}
             <div className="card">
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -265,8 +260,8 @@ export default function AppPerformance() {
                             borderRadius: '12px',
                             fontSize: '12px',
                             backgroundColor: signal.status === 'closed_win' ? '#dcfce7' : 
-                                           signal.status === 'closed_loss' ? '#fee2e2' : 
-                                           signal.status === 'active' ? '#dbeafe' : '#f3f4f6',
+                                             signal.status === 'closed_loss' ? '#fee2e2' : 
+                                             signal.status === 'active' ? '#dbeafe' : '#f3f4f6',
                             color: signal.status === 'closed_win' ? '#166534' : 
                                    signal.status === 'closed_loss' ? '#991b1b' : 
                                    signal.status === 'active' ? '#1e40af' : '#374151'

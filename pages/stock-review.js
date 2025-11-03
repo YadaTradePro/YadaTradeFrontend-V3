@@ -1,327 +1,508 @@
-import React, { useState, useEffect, Fragment } from 'react';
+import React, { useState, useEffect } from 'react';
+import Head from 'next/head';
+// ----------------- کامپوننت‌های UI اصلی -----------------
+import Navbar from '../components/Navbar';
+import PageHeader from '../components/PageHeader';
+import StockDetailView from '../components/StockDetailView';
+// ----------------- کامپوننت‌های تحلیل جدید -----------------
+import ComprehensiveAnalysis from '../components/ComprehensiveAnalysis';
+import Modal from '../components/Modal'; // 👈🏻 کامپوننت جدید برای پاپ‌آپ
+// ----------------- سرویس API و استایل -----------------
+import { fetchMarketSummary, fetchComprehensiveAnalysis } from '../services/api';
+import styles from '../components/StockReview.module.css'; // 👈🏻 مسیر به پوشه components
 
-// ------------------- بخش سرویس API (ادغام شده در فایل) -------------------
-// این بخش جایگزین فایل services/api.js می‌شود
+// ------------------- کامپوننت‌های UI (بخش بازار) -------------------
 
-// یک حافظه پنهان (Cache) ساده در حافظه برای نگهداری داده‌ها
-const cache = new Map();
+// (تمامی کامپوننت‌های IndexCard, ComparisonCard, MarketIndexDashboard, 
+// MarketSentimentDashboard, SectorFlowTable, ActiveWatchlist که در فایل قبلی شما بودند،
+// در اینجا تکرار شده و بدون تغییر نگه داشته می‌شوند)
 
-// مدت زمان اعتبار کش: ۶ ساعت به میلی‌ثانیه
-const CACHE_DURATION_MS = 6 * 60 * 60 * 1000;
+const IndexCard = ({ icon, title, value, subtitle, statusColor = 'neutral' }) => {
+    const statusClass = {
+        positive: styles.textPositive,
+        negative: styles.textNegative,
+        neutral: styles.textNeutral,
+    }[statusColor];
 
-/**
- * تابع پایه برای ارسال درخواست به API.
- * ✅ تغییر: برای رفع خطای 'Failed to fetch'، این تابع با داده‌های نمونه جایگزین شده است.
- * این خطا معمولاً زمانی رخ می‌دهد که فرانت‌اند نمی‌تواند به بک‌اند (مثلاً http://127.0.0.1:5000) متصل شود.
- * برای اتصال به API واقعی، این بخش را کامنت کرده و کد اصلی را که در پایین قرار دارد، فعال کنید.
- */
-const makeAPIRequest = async (endpoint, options = {}) => {
-    console.log(`[MOCK API] Requesting endpoint: ${endpoint}`);
-
-    // شبیه‌سازی تاخیر شبکه
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    if (endpoint === '/analysis/market-summary') {
-        return Promise.resolve({
-            "summary": "**تحلیل روزانه بازار بورس تهران - (داده‌های نمونه)**\n\n## نمای کلی بازار\n**شاخص کل:** با تغییر **+1.85%**، امروز روندی صعودی را تجربه کرد.\n**شاخص هم‌وزن:** عملکرد صعودی آن با تغییر **+1.55%** نشان‌دهنده وضعیت سهام کوچک و متوسط بود.\nامروز جریان پول حقیقی در بازار تقریباً خنثی بود.\n\n## تحلیل نمادهای منتخب\n\nامروز نماد جدیدی در لیست‌های انتخابی سیگنال‌دهی نشده است.\n"
-        });
-    }
-
-    if (endpoint.startsWith('/analysis/full/')) {
-        // const symbol = endpoint.split('/').pop();
-        return Promise.resolve({
-            fundamentalData: {
-                "ارزش بازار": 12000000000000,
-                "نسبت P/E": 8.5,
-                "سود هر سهم (EPS)": 1540,
-                "بازده سود تقسیمی": 5.2
-            },
-            // شما می‌توانید داده‌های نمونه برای سایر بخش‌ها را نیز در اینجا اضافه کنید
-            technicalData: null,
-            mlPrediction: null,
-            sentimentData: null
-        });
-    }
-
-    // اگر هیچ مسیری مطابقت نداشت، یک خطای نمونه برمی‌گردانیم
-    return Promise.reject(new Error(`[MOCK API] Endpoint not found: ${endpoint}`));
-    
-    /* // --- کد اصلی برای اتصال به API واقعی ---
-    // برای استفاده، این بخش را از کامنت خارج کرده و تابع بالا را کامنت کنید.
-    const BASE_URL = 'http://127.0.0.1:5000/api'; 
-    try {
-        const response = await fetch(`${BASE_URL}${endpoint}`, options);
-        if (!response.ok) {
-            const errorBody = await response.text();
-            throw new Error(`API Error: ${response.status} ${response.statusText} - ${errorBody}`);
-        }
-        return response.json();
-    } catch (error) {
-        console.error(`Error connecting to API at ${endpoint}:`, error);
-        throw error;
-    }
-    */
-};
-
-
-/**
- * یک تابع پوششی که قبل از ارسال درخواست، کش را بررسی می‌کند.
- */
-const makeCachedAPIRequest = async (endpoint) => {
-    const now = Date.now();
-    if (cache.has(endpoint)) {
-        const { data, timestamp } = cache.get(endpoint);
-        if (now - timestamp < CACHE_DURATION_MS) {
-            console.log(`[Cache] Returning cached data for: ${endpoint}`);
-            return data;
-        }
-    }
-    console.log(`[API] Fetching new data for: ${endpoint}`);
-    const newData = await makeAPIRequest(endpoint);
-    cache.set(endpoint, { data: newData, timestamp: now });
-    return newData;
-};
-
-/**
- * دریافت خلاصه وضعیت بازار (با قابلیت کش)
- */
-export const fetchMarketSummary = async () => {
-    return makeCachedAPIRequest('/analysis/market-summary');
-};
-
-/**
- * دریافت تحلیل کامل برای یک نماد خاص (بدون کش)
- */
-export const fetchFullAnalysis = async (symbol) => {
-    if (!symbol) throw new Error("Symbol is required");
-    return makeAPIRequest(`/analysis/full/${symbol}`);
-};
-
-
-// ------------------- کامپوننت Navbar (ادغام شده در فایل) -------------------
-// این بخش جایگزین فایل components/Navbar.jsx می‌شود
-const Navbar = () => {
     return (
-        <nav style={{ 
-            position: 'fixed', 
-            bottom: 0, 
-            left: 0, 
-            right: 0, 
-            background: 'white', 
-            boxShadow: '0 -2px 10px rgba(0,0,0,0.1)',
-            display: 'flex',
-            justifyContent: 'space-around',
-            padding: '10px 0',
-            zIndex: 1000
-        }}>
-            <a href="#" style={{ color: '#7b61ff', textDecoration: 'none' }}>خانه</a>
-            <a href="#" style={{ color: '#333', textDecoration: 'none' }}>تحلیل سهام</a>
-            <a href="#" style={{ color: '#333', textDecoration: 'none' }}>پروفایل</a>
-        </nav>
+        <div className={`${styles.card} ${styles.indexCard}`}>
+            <div className={styles.cardHeader}>
+                <span className={styles.cardIcon}>{icon}</span>
+                <h3 className={styles.cardTitle}>{title}</h3>
+            </div>
+            <p className={`${styles.cardBody} ${styles.largeValue}`}>{value}</p>
+            {subtitle && <p className={`${styles.cardSubtitle} ${statusClass}`}>{subtitle}</p>}
+        </div>
     );
 };
 
-// ------------------- کامپوننت RenderMarkdown (ادغام شده در فایل) -------------------
-const RenderMarkdown = ({ text }) => {
-    if (!text) return null;
+const ComparisonCard = ({
+    title,
+    primaryValue,
+    primaryLabel,
+    secondaryValue,
+    secondaryLabel,
+    statusColor = 'neutral',
+    fullText,
+    valueColorApplied = false,
+    renderValue,
+}) => {
+    const statusClass = {
+        positive: styles.textPositive,
+        negative: styles.textNegative,
+        neutral: styles.textNeutral,
+    }[statusColor];
 
-    return text.split('\n').map((line, index) => {
-        if (line.trim() === '') {
-            return <br key={index} />;
-        }
-        if (line.startsWith('## ')) {
-            return <h2 key={index} style={{ fontSize: '1.5rem', fontWeight: '600', color: '#1f2937', marginBottom: '1rem', borderBottom: '1px solid #e5e7eb', paddingBottom: '0.5rem' }}>{line.substring(3)}</h2>;
-        }
-        const parts = line.split('**');
-        const styledLine = parts.map((part, i) => 
-            i % 2 === 1 ? <strong key={i}>{part}</strong> : <Fragment key={i}>{part}</Fragment>
-        );
-        return <p key={index} style={{ marginBottom: '0.75rem', lineHeight: '1.7' }}>{styledLine}</p>;
-    });
+    const valueClass = valueColorApplied ? statusClass : styles.textNeutral;
+
+    return (
+        <div className={`${styles.card} ${styles.comparisonCard}`}>
+            <div className={styles.cardHeader}>
+                <h3 className={styles.cardTitle}>{title}</h3>
+            </div>
+            <div className={styles.comparisonBody}>
+                {renderValue ? (
+                    renderValue
+                ) : (
+                    <>
+                        <div className={styles.comparisonValueGroup}>
+                            <span className={`${styles.comparisonPrimaryValue} ${valueClass}`}>{primaryValue}</span>
+                            <span className={styles.comparisonLabel}>{primaryLabel}</span>
+                        </div>
+                        {(secondaryValue || secondaryLabel) && (
+                            <div className={styles.comparisonSecondary}>
+                                <span className={styles.comparisonSecondaryValue}>{secondaryValue}</span>
+                                <span className={styles.comparisonLabel}>{secondaryLabel}</span>
+                            </div>
+                        )}
+                    </>
+                )}
+            </div>
+            {fullText && <p className={`${styles.cardSubtitle} ${statusClass}`}>{fullText}</p>}
+        </div>
+    );
+};
+
+const MarketIndexDashboard = ({ sentimentData }) => {
+    if (!sentimentData) return null;
+
+    const { total_index, equal_weighted_index } = sentimentData;
+
+    if (!total_index?.value && !equal_weighted_index?.value) return null;
+
+    return (
+        <div className={styles.sectionContainer}>
+            <h2 className={styles.sectionTitle}>📈 شاخص‌های کلیدی (کل و هم‌وزن)</h2>
+            <div className={`${styles.dashboardGrid} ${styles.twoColumns}`}>
+                <IndexCard
+                    icon="📈"
+                    title="شاخص کل"
+                    value={
+                        total_index?.value !== null && total_index?.value !== undefined
+                            ? Number(total_index.value).toLocaleString()
+                            : 'N/A'
+                    }
+                    subtitle={total_index?.status || 'نامشخص'}
+                    statusColor={
+                        total_index?.status === 'صعودی'
+                            ? 'positive'
+                            : total_index?.status === 'نزولی'
+                            ? 'negative'
+                            : 'neutral'
+                    }
+                />
+                <IndexCard
+                    icon="⚖️"
+                    title="شاخص هم‌وزن"
+                    value={
+                        equal_weighted_index?.value !== null && equal_weighted_index?.value !== undefined
+                            ? Number(equal_weighted_index.value).toLocaleString()
+                            : 'N/A'
+                    }
+                    subtitle={equal_weighted_index?.status || 'نامشخص'}
+                    statusColor={
+                        equal_weighted_index?.status === 'صعودی'
+                            ? 'positive'
+                            : equal_weighted_index?.status === 'نزولی'
+                            ? 'negative'
+                            : 'neutral'
+                    }
+                />
+            </div>
+        </div>
+    );
+};
+
+const MarketSentimentDashboard = ({ sentimentData }) => {
+    if (!sentimentData) return null;
+
+    const { money_flow, per_capita, market_breadth, trade_value } = sentimentData;
+
+    if (!money_flow && !per_capita && !market_breadth && !trade_value) return null;
+
+    const netMoney = Number(money_flow?.net_value_billion_toman ?? 0);
+    const perCapBuy = Number(per_capita?.buy ?? 0);
+    const perCapSell = Number(per_capita?.sell ?? 0);
+    const posSymbols = Number(market_breadth?.positive_symbols ?? 0);
+    const negSymbols = Number(market_breadth?.negative_symbols ?? 0);
+    const retailTradeValue = trade_value?.retail ?? null;
+
+    const perCapitaStatus = perCapSell === 0 ? 1 : perCapBuy / perCapSell;
+    let powerColor = 'neutral';
+    if (perCapitaStatus > 1.05) powerColor = 'positive';
+    else if (perCapitaStatus < 0.95) powerColor = 'negative';
+
+    const breadthColor =
+        posSymbols > negSymbols ? 'positive' : negSymbols > posSymbols ? 'negative' : 'neutral';
+
+    return (
+        <div className={styles.sectionContainer} style={{ marginTop: '2rem' }}>
+            <h2 className={styles.sectionTitle}>☀️ نبض بازار و جریان پول</h2>
+
+            {retailTradeValue !== null && (
+                <div className={`${styles.dashboardGrid} ${styles.singleColumn}`}>
+                    <IndexCard
+                        icon="💵"
+                        title="ارزش معاملات خرد (میلیارد تومان)"
+                        value={Number(retailTradeValue).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        subtitle="کل معاملات خرد حقیقی و حقوقی"
+                        statusColor="neutral"
+                    />
+                </div>
+            )}
+
+            <div className={styles.dashboardGrid} style={{ marginTop: retailTradeValue ? '1rem' : '0' }}>
+                <ComparisonCard
+                    title="جریان پول حقیقی (نقدینگی)"
+                    primaryValue={netMoney.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    primaryLabel="میلیارد تومان"
+                    statusColor={
+                        netMoney > 0 ? 'positive' : netMoney < 0 ? 'negative' : 'neutral'
+                    }
+                    fullText={money_flow?.status_text || '—'}
+                    valueColorApplied={true}
+                />
+
+                <ComparisonCard
+                    title="قدرت خریدار/فروشنده (حقیقی)"
+                    primaryValue={perCapBuy ? perCapBuy.toFixed(0) : 'N/A'}
+                    primaryLabel="میانگین خرید (م.تومان)"
+                    secondaryValue={perCapSell ? perCapSell.toFixed(0) : 'N/A'}
+                    secondaryLabel="میانگین فروش (م.تومان)"
+                    statusColor={powerColor}
+                    fullText={per_capita?.status_text || '—'}
+                />
+
+                <ComparisonCard
+                    title="وضعیت کلی نمادها"
+                    statusColor={breadthColor}
+                    renderValue={
+                        <div
+                            style={{
+                                display: 'flex',
+                                justifyContent: 'space-around',
+                                width: '100%',
+                                alignItems: 'baseline',
+                            }}
+                        >
+                            <div className={styles.comparisonValueGroup}>
+                                <span className={`${styles.comparisonPrimaryValue} ${styles.textPositive}`}>
+                                    {posSymbols.toLocaleString()}
+                                </span>
+                                <span className={styles.comparisonLabel}>نماد مثبت</span>
+                            </div>
+                            <div className={styles.comparisonSecondary}>
+                                <span className={`${styles.comparisonSecondaryValue} ${styles.textNegative}`}>
+                                    {negSymbols.toLocaleString()}
+                                </span>
+                                <span className={styles.comparisonLabel}>نماد منفی</span>
+                            </div>
+                        </div>
+                    }
+                />
+            </div>
+        </div>
+    );
+};
+
+const SectorFlowTable = ({ sectors }) => {
+    if (!sectors || sectors.length === 0) return null;
+
+    const topSectors = sectors.slice(0, 5);
+
+    return (
+        <div className={styles.sectionContainer} style={{ marginTop: '2rem' }}>
+            <h2 className={styles.sectionTitle}>💰 صنایع برتر (ورود پول)</h2>
+            <div className={styles.tableResponsive}>
+                <table className={`${styles.dataGrid} ${styles.narrowTable}`}>
+                    <thead>
+                        <tr>
+                            <th style={{ width: '40%' }}>صنعت</th>
+                            <th style={{ width: '15%' }}>وضعیت</th>
+                            <th style={{ width: '15%' }}>مقدار</th>
+                            <th style={{ width: '15%' }}></th>
+                            <th style={{ width: '15%' }}></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {topSectors.map((sector, index) => {
+                            const flowClass =
+                                sector.flow_status === 'ورود' ? styles.textPositive : styles.textNegative;
+                            const cleanName = sector.sector_name.includes("',CgrValCot='")
+                                ? sector.sector_name.split("',CgrValCot='")[0]
+                                : sector.sector_name;
+                            return (
+                                <tr key={index}>
+                                    <td>{cleanName}</td>
+                                    <td className={flowClass} style={{ fontWeight: 'bold' }}>
+                                        {sector.flow_status}
+                                    </td>
+                                    <td>{sector.flow_value_text}</td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    );
+};
+
+const ActiveWatchlist = ({ symbols, isWeekly }) => {
+    if (!symbols || symbols.length === 0) return null;
+
+    const headerTitle = isWeekly ? 'درصد سود/زیان' : 'تغییر روزانه';
+    const dataField = isWeekly ? 'profit_loss_percentage' : 'daily_change_percent';
+    const sectionTitle = isWeekly ? '📊 ارزیابی سیگنال‌های هفتگی' : '🔥 واچ‌لیست فعال (روزانه)';
+
+    return (
+        <div className={styles.sectionContainer} style={{ marginTop: '2rem' }}>
+            <h2 className={styles.sectionTitle}>{sectionTitle}</h2>
+            <div className={styles.tableResponsive}>
+                <table className={`${styles.dataGrid} ${styles.narrowTable}`}>
+                    <thead>
+                        <tr>
+                            <th>نماد</th>
+                            <th>قیمت ورود</th>
+                            <th>{headerTitle}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {symbols.map((symbol) => {
+                            const value = symbol[dataField];
+                            const changeClass =
+                                value !== null && value > 0
+                                    ? styles.textPositive
+                                    : value !== null && value < 0
+                                    ? styles.textNegative
+                                    : styles.textNeutral;
+                            return (
+                                <tr key={symbol.symbol_id}>
+                                    <td>{symbol.symbol_name}</td>
+                                    <td>{symbol.entry_price ? symbol.entry_price.toLocaleString() : 'N/A'}</td>
+                                    <td className={changeClass} style={{ fontWeight: 'bold' }}>
+                                        {value !== null && value !== undefined ? `${value.toFixed(2)}%` : 'N/A'}
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    );
 };
 
 
-// ------------------- کامپوننت اصلی صفحه (StockReview) -------------------
+// ------------------- صفحه اصلی (با منطق جدید) -------------------
+
 export default function StockReview() {
-    // استیت‌های مربوط به داده‌های عمومی بازار
+    // ------------------- وضعیت‌های بازار (قدیمی) -------------------
     const [marketSummary, setMarketSummary] = useState(null);
-    const [isInitialLoading, setIsInitialLoading] = useState(true);
-    const [initialError, setInitialError] = useState(null);
+    const [isLoadingMarket, setIsLoadingMarket] = useState(true);
+    const [errorMarket, setErrorMarket] = useState(null);
+    
+    // ------------------- وضعیت‌های جستجو و نماد -------------------
+    const [symbolInput, setSymbolInput] = useState('');
+    const [selectedSymbol, setSelectedSymbol] = useState(''); // برای نمایش نمای تاریخی
 
-    // استیت‌های مربوط به تحلیل نماد خاص
-    const [symbol, setSymbol] = useState('');
+    // ------------------- وضعیت‌های تحلیل جامع (جدید) -------------------
     const [analysisResult, setAnalysisResult] = useState(null);
-    const [isSearching, setIsSearching] = useState(false);
-    const [searchError, setSearchError] = useState(null);
+    const [isAnalysisLoading, setIsAnalysisLoading] = useState(false);
+    const [analysisError, setAnalysisError] = useState(null);
+    const [isModalOpen, setIsModalOpen] = useState(false); 
 
+    // ------------------- واکشی خلاصه بازار -------------------
     useEffect(() => {
-        const loadInitialData = async () => {
+        const loadMarketData = async () => {
             try {
-                setInitialError(null);
-                setIsInitialLoading(true);
+                setErrorMarket(null);
+                setIsLoadingMarket(true);
                 const summaryData = await fetchMarketSummary();
                 setMarketSummary(summaryData);
             } catch (err) {
-                setInitialError('خطا در دریافت خلاصه‌ی وضعیت بازار. لطفاً اتصال اینترنت خود را بررسی کرده و صفحه را رفرش کنید.');
-                console.error("Error loading initial data:", err);
+                console.error('Error loading market data:', err);
+                setErrorMarket('خطا در دریافت داده‌های بازار. لطفاً دوباره تلاش کنید.');
             } finally {
-                setIsInitialLoading(false);
+                setIsLoadingMarket(false);
             }
         };
-        loadInitialData();
+        loadMarketData();
     }, []);
-
+    
+    // ------------------- منطق تحلیل (فراخوانی API و باز کردن Modal) -------------------
     const handleAnalyze = async () => {
-        if (!symbol.trim()) {
-            setSearchError('لطفاً نماد سهام را وارد کنید');
-            return;
-        }
+        if (!symbolInput.trim()) return;
+        
+        const symbolToAnalyze = symbolInput.trim().toUpperCase();
+
+        // 1. تنظیم نماد برای نمایش نمای تاریخی در پایین صفحه
+        setSelectedSymbol(symbolToAnalyze);
+        
+        // 2. شروع تحلیل جامع و باز کردن Modal
         try {
-            setIsSearching(true);
-            setSearchError(null);
-            setAnalysisResult(null);
-            const result = await fetchFullAnalysis(symbol);
-            setAnalysisResult(result);
+            setAnalysisResult(null); // پاکسازی نتیجه قبلی
+            setAnalysisError(null);
+            setIsAnalysisLoading(true);
+            setIsModalOpen(true); 
+
+            const result = await fetchComprehensiveAnalysis(symbolToAnalyze);
+            
+            if (result.status === 'success') {
+                setAnalysisResult(result);
+            } else {
+                setAnalysisError(result._error || 'تحلیل جامع موفقیت‌آمیز نبود.');
+            }
+            
         } catch (err) {
-            setSearchError('خطا در تحلیل داده‌های سهم. ممکن است نماد اشتباه باشد یا داده‌ای برای آن موجود نباشد.');
-            console.error('Error analyzing stock:', err);
-            setAnalysisResult(null);
+            console.error('Error fetching comprehensive analysis:', err);
+            setAnalysisError('خطای شبکه یا سرور در اجرای تحلیل جامع.');
         } finally {
-            setIsSearching(false);
+            setIsAnalysisLoading(false);
         }
     };
     
-    // توابع کمکی
-    const formatNumber = (value) => {
-        if (value === null || value === undefined) return 'N/A';
-        if (value > 1000000000) return `${(value / 1000000000).toFixed(2)}B`;
-        if (value > 1000000) return `${(value / 1000000).toFixed(2)}M`;
-        return new Intl.NumberFormat('fa-IR').format(value);
+    // ------------------- منطق دکمه تلاش مجدد در Modal -------------------
+    const handleRetryAnalysis = () => {
+        if (selectedSymbol) {
+            handleAnalyze(); // استفاده مجدد از تابع اصلی
+        } else {
+            setIsModalOpen(false);
+        }
     };
 
-    const getChangeColor = (value) => {
-        if (value === null || value === undefined) return '#6b7280';
-        return value >= 0 ? '#10b981' : '#ef4444'; 
-    };
-
-    const capitalizeAndFormatKey = (key) => {
-        return key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-    };
-    
-    const renderDataGrid = (data, title) => {
-        if (!data || Object.keys(data).length === 0) return null;
-        return (
-            <div className="card" style={{ marginBottom: '2rem' }}>
-                <h2 className="text-primary" style={{ marginBottom: '1.5rem' }}>{title}</h2>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                    {Object.entries(data).map(([key, value]) => (
-                        <div key={key} style={{ padding: '1rem', background: '#f8f9ff', borderRadius: '8px' }}>
-                            <p style={{ fontSize: '0.875rem', color: '#6b7280', marginBottom: '0.5rem', textTransform: 'capitalize' }}>
-                                {capitalizeAndFormatKey(key)}
-                            </p>
-                            <p style={{ fontSize: '1.1rem', fontWeight: '600', color: (typeof value === 'number' ? getChangeColor(value) : '#1f2937') }}>
-                                {(typeof value === 'number') ? formatNumber(value) : value || 'N/A'}
-                            </p>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        );
-    };
-
-    const { fundamentalData } = analysisResult || {};
+    const isDaily = marketSummary && marketSummary.hasOwnProperty('sentiment');
+    const isWeekly = marketSummary && marketSummary.hasOwnProperty('indices_data');
 
     return (
-        <div className="theme-purple" style={{ paddingBottom: '70px' }}> {/* Add padding to avoid overlap with Navbar */}
-            <div className="page-content">
-                <div className="container">
+        <>
+            <Head>
+                <title>تحلیل بازار و سهام - داشبورد یاداترید</title>
+                <meta name="description" content="تحلیل سنتیمنت روزانه و هفتگی بازار بورس ایران" />
+            </Head>
+
+            <Navbar />
+            <PageHeader
+                title="📊 تحلیل جامع بازار و سهام"
+                subtitle={`آخرین وضعیت بازار در تاریخ ${marketSummary?.jdate || 'N/A'}`}
+            />
+
+            <main className={styles.pageContainer}>
+                <div className={styles.contentWrapper}>
                     
-                    {/* بخش خلاصه وضعیت بازار */}
-                    <div className="card" style={{ marginBottom: '2.5rem', background: 'linear-gradient(to right, #f3e8ff, #e8edff)', border: '1px solid #dcd1ff', padding: '2rem' }}>
-                        <h2 style={{ fontSize: '1.8rem', fontWeight: '700', color: '#5a3d99', marginBottom: '1rem' }}>
-                            ☀️ خلاصه وضعیت روزانه بازار
-                        </h2>
-                        {isInitialLoading && (
-                            <div style={{ textAlign: 'center', padding: '2rem' }}>
-                                <div className="loading-spinner"></div>
-                                <p style={{ color: '#6b7280', marginTop: '1rem' }}>در حال بارگذاری داده‌های بازار...</p>
-                            </div>
-                        )}
-                        {initialError && (
-                            <p style={{ color: '#ef4444', background: '#fff1f1', padding: '1rem', borderRadius: '8px' }}>
-                                ⚠️ {initialError}
-                            </p>
-                        )}
-                        {marketSummary && marketSummary.summary && (
-                            <div style={{ color: '#4a5568', fontSize: '1.1rem', direction: 'rtl' }}>
-                                <RenderMarkdown text={marketSummary.summary} />
-                            </div>
-                        )}
-                    </div>
+                    {/* ------------------- نمایش خلاصه بازار ------------------- */}
+                    {isLoadingMarket && (
+                        <div className={styles.loadingBox}>
+                            <div className={styles.loadingSpinner}></div>
+                            <p>در حال بارگذاری داده‌های بازار...</p>
+                        </div>
+                    )}
+                    {errorMarket && <p className={styles.errorText}>⚠️ {errorMarket}</p>}
 
-                    {/* بخش تحلیل نماد خاص */}
-                    <header style={{ textAlign: 'center', marginBottom: '2rem' }}>
-                        <h1 style={{ fontSize: '2.5rem', fontWeight: '700', background: 'linear-gradient(135deg, #7b61ff, #9c88ff)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', marginBottom: '0.5rem' }}>
-                            📈 تحلیل اختصاصی نماد
-                        </h1>
-                        <p style={{ color: '#6b7280', fontSize: '1.125rem' }}>
-                            تحلیل بنیادی، تکنیکال، و احساسات بازار برای نماد مورد نظر شما
-                        </p>
-                    </header>
+                    {!isLoadingMarket && !errorMarket && (
+                        <>
+                            {isDaily && marketSummary?.sentiment && (
+                                <>
+                                    <MarketIndexDashboard sentimentData={marketSummary.sentiment} />
+                                    <MarketSentimentDashboard sentimentData={marketSummary.sentiment} />
+                                </>
+                            )}
+                            <SectorFlowTable sectors={marketSummary?.sector_summary} />
+                            <ActiveWatchlist
+                                symbols={marketSummary?.all_symbols}
+                                isWeekly={isWeekly}
+                            />
+                        </>
+                    )}
 
-                    {/* Input Section */}
-                    <div className="card" style={{ marginBottom: '2rem' }}>
-                        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    {/* ------------------- باکس جستجوی سهم (بازسازی شده) ------------------- */}
+                    <div className={`${styles.card} ${styles.inputCard}`} style={{ marginTop: '3rem' }}>
+                        <h3 className={styles.cardTitle}>تحلیل اختصاصی نماد (جامع و تاریخی)</h3>
+                        <div className={styles.inputGroup}>
                             <input
                                 type="text"
-                                value={symbol}
-                                onChange={(e) => setSymbol(e.target.value)}
-                                placeholder="نماد سهام را وارد کنید (مثلاً شستا)"
-                                style={{ flex: '1', minWidth: '200px', padding: '0.75rem', border: '1px solid #d1d5db', borderRadius: '6px', fontSize: '1rem', textAlign: 'right' }}
+                                value={symbolInput}
+                                onChange={(e) => setSymbolInput(e.target.value)}
+                                placeholder="نماد مورد نظر (مثلاً شستا)"
+                                className={styles.textInput}
                                 onKeyPress={(e) => e.key === 'Enter' && handleAnalyze()}
+                                disabled={isAnalysisLoading}
                             />
-                            <button
-                                onClick={handleAnalyze}
-                                disabled={isSearching}
-                                className="btn btn-primary"
-                                style={{ minWidth: '120px', cursor: isSearching ? 'not-allowed' : 'pointer' }}
+                            <button 
+                                onClick={handleAnalyze} 
+                                className={styles.analyzeButton}
+                                disabled={isAnalysisLoading}
                             >
-                                {isSearching ? 'در حال تحلیل...' : 'تحلیل کن'}
+                                {isAnalysisLoading && selectedSymbol === symbolInput.trim().toUpperCase() ? 'در حال تحلیل...' : 'شروع تحلیل جامع 🚀'}
                             </button>
                         </div>
-                        {searchError && (
-                            <p style={{ color: '#ef4444', marginTop: '1rem', fontSize: '0.875rem', textAlign: 'right' }}>
-                                ⚠️ {searchError}
-                            </p>
-                        )}
                     </div>
 
-                    {/* Loading & Results Section */}
-                    {isSearching && (
-                        <div className="card">
-                            <div style={{ textAlign: 'center', padding: '2rem' }}>
-                                <div className="loading-spinner"></div>
-                                <p style={{ color: '#6b7280', marginTop: '1rem' }}>در حال تحلیل {symbol.toUpperCase()}...</p>
-                            </div>
+                    {/* ------------------- نمایش داده‌های تاریخی (حفظ شد) ------------------- */}
+                    {selectedSymbol && (
+                        <div style={{ marginTop: '2rem' }}>
+                            <StockDetailView symbol={selectedSymbol} days={61} />
                         </div>
                     )}
-                    {analysisResult && (
-                      <>
-                        {renderDataGrid(fundamentalData, `تحلیل بنیادی - ${symbol.toUpperCase()}`)}
-                        {/* سایر بخش‌های نمایش داده‌ها را در اینجا اضافه کنید */}
-                      </>
-                    )}
-                    {!isSearching && symbol && !analysisResult && !searchError && (
-                         <div className="card">
-                             <div style={{ textAlign: 'center', padding: '2rem' }}>
-                                 <p style={{ color: '#6b7280' }}>برای شروع، نماد مورد نظر را وارد کرده و دکمه "تحلیل کن" را بزنید.</p>
-                             </div>
-                         </div>
-                    )}
                 </div>
-            </div>
-            <Navbar />
-        </div>
+            </main>
+            
+            {/* ------------------- کامپوننت Modal برای تحلیل جامع ------------------- */}
+            <Modal 
+                isOpen={isModalOpen} 
+                onClose={() => {
+                    setIsModalOpen(false);
+                    // در صورت بستن، لودینگ هم متوقف شود (فقط برای اطمینان)
+                    setIsAnalysisLoading(false); 
+                }}
+                title={`گزارش تحلیل جامع: ${selectedSymbol || 'در حال بارگذاری...'}`}
+            >
+                {/* 1. حالت لودینگ */}
+                {isAnalysisLoading && (
+                    <div className={styles.loadingBox}>
+                        <div className={styles.loadingSpinner}></div>
+                        <p style={{ marginTop: '1rem' }}>در حال اجرای تحلیل جامع برای **{selectedSymbol}**...</p>
+                    </div>
+                )}
+
+                {/* 2. حالت خطا */}
+                {analysisError && !isAnalysisLoading && (
+                    <div className={styles.errorText} style={{ padding: '2rem', textAlign: 'center' }}>
+                        <p>❌ {analysisError}</p>
+                        <button onClick={handleRetryAnalysis} className={styles.analyzeButton} style={{ marginTop: '1rem' }}>
+                            تلاش مجدد
+                        </button>
+                    </div>
+                )}
+
+                {/* 3. حالت موفقیت */}
+                {analysisResult && analysisResult.status === 'success' && !isAnalysisLoading && (
+                    <ComprehensiveAnalysis 
+                        analysisData={analysisResult} 
+                        symbol={selectedSymbol} 
+                    />
+                )}
+            </Modal>
+        </>
     );
 }
-
